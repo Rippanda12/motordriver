@@ -1,0 +1,51 @@
+substitutions:
+  name: motordriver
+  friendly_name: Motor Driver
+  version: "2026.3.6"
+
+esphome:
+  name: "${name}"
+  friendly_name: ${friendly_name}
+  comment: Motor Driver Factory
+  name_add_mac_suffix: true
+  project:
+    name: Rippanda12.MotorDriver
+    version: "${version}"
+  min_version: 2026.2.4
+
+dashboard_import:
+  package_import_url: github://Rippanda12/motordriver/Integrations/ESPHome/MotorDriver_Factory.yaml
+  import_full_config: false
+
+improv_serial:
+
+esp32_ble:
+  name: motor-driver
+
+esp32_improv:
+  authorizer: center_button
+  on_start:
+    - lambda: id(improv_ble_in_progress) = true;
+    - script.execute: control_leds
+  on_provisioned:
+    - lambda: id(improv_ble_in_progress) = false;
+    - script.execute: control_leds
+  on_stop:
+    - lambda: id(improv_ble_in_progress) = false;
+    - script.execute: control_leds
+
+wifi:
+  on_connect:
+    - delay: 5s
+    - ble.disable:
+    - script.execute: control_leds
+  on_disconnect:
+    - ble.enable:
+  ap:
+    ssid: "${friendly_name} Setup"
+    password: "setup1234"
+
+captive_portal:
+
+packages:
+  core: !include Core.yaml

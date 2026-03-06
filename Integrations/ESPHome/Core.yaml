@@ -1,0 +1,256 @@
+substitutions:
+  pwm_frequency: "20000 Hz"
+  vdiv_ratio: "5.444444"
+
+esp32:
+  board: esp32-c6-devkitc-1
+  framework:
+    type: esp-idf
+
+logger:
+  level: WARN
+
+api:
+
+ota:
+  - platform: esphome
+    id: ota_esphome
+
+web_server:
+  port: 80
+  log: false
+
+status_led:
+  pin:
+    number: GPIO14
+    inverted: false
+
+globals:
+  - id: motor_speed
+    type: float
+    restore_value: true
+    initial_value: '0.60'
+  - id: motor_direction
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: improv_ble_in_progress
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
+output:
+  - platform: ledc
+    pin: GPIO15
+    id: pwm_inh1
+    frequency: ${pwm_frequency}
+  - platform: ledc
+    pin: GPIO20
+    id: pwm_inh2
+    frequency: ${pwm_frequency}
+
+script:
+  - id: control_leds
+    mode: restart
+    then:
+      - lambda: |-
+          return;
+
+  - id: motor_stop
+    mode: restart
+    then:
+      - output.turn_off: pwm_inh1
+      - output.turn_off: pwm_inh2
+      - lambda: |-
+          id(motor_direction) = 0;
+
+  - id: motor_forward
+    mode: restart
+    then:
+      - switch.turn_on: in1_dir
+      - switch.turn_off: in2_dir
+      - output.set_level:
+          id: pwm_inh1
+          level: !lambda 'return id(motor_speed);'
+      - output.set_level:
+          id: pwm_inh2
+          level: !lambda 'return id(motor_speed);'
+      - lambda: |-
+          id(motor_direction) = 1;
+
+  - id: motor_reverse
+    mode: restart
+    then:
+      - switch.turn_off: in1_dir
+      - switch.turn_on: in2_dir
+      - output.set_level:
+          id: pwm_inh1
+          level: !lambda 'return id(motor_speed);'
+      - output.set_level:
+          id: pwm_inh2
+          level: !lambda 'return id(motor_speed);'
+      - lambda: |-
+          id(motor_direction) = -1;
+
+switch:
+  - platform: gpio
+    id: in1_dir
+    internal: true
+    pin:
+      number: GPIO18
+      inverted: false
+
+  - platform: gpio
+    id: in2_dir
+    internal: true
+    pin:
+      number: GPIO21
+      inverted: false
+
+number:
+  - platform: template
+    name: Motor Speed
+    id: motor_speed_percent
+    icon: mdi:speedometer
+    min_value: 0
+    max_value: 100
+    step: 1
+    unit_of_measurement: "%"
+    restore_value: true
+    optimistic: true
+    initial_value: 60
+    set_action:
+      - lambda: |-
+          id(motor_speed) = x / 100.0f;
+      - if:
+          condition:
+            lambda: 'return id(motor_direction) == 1;'
+          then:
+            - script.execute: motor_forward
+      - if:
+          condition:
+            lambda: 'return id(motor_direction) == -1;'
+          then:
+            - script.execute: motor_reverse
+
+cover:
+  - platform: template
+    name: Motor Direction
+    id: motor_cover
+    device_class: shutter
+    optimistic: true
+    assumed_state: true
+    open_action:
+      - script.execute: motor_forward
+    close_action:
+      - script.execute: motor_reverse
+    stop_action:
+      - script.execute: motor_stop
+
+binary_sensor:
+  - platform: status
+    name: Online
+    id: device_online
+
+  - platform: gpio
+    id: center_button
+    name: Confirm Button
+    pin:
+      number: GPIO9
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on: 20ms
+      - delayed_off: 20ms
+
+  - platform: gpio
+    id: sw_forward
+    name: Switch Forward
+    pin:
+      number: GPIO19
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on: 20ms
+      - delayed_off: 20ms
+    on_press:
+      - cover.open: motor_cover
+    on_release:
+      - cover.stop: motor_cover
+
+  - platform: gpio
+    id: sw_reverse
+    name: Switch Reverse
+    pin:
+      number: GPIO23
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on: 20ms
+      - delayed_off: 20ms
+    on_press:
+      - cover.close: motor_cover
+    on_release:
+      - cover.stop: motor_cover
+
+sensor:
+  - platform: uptime
+    name: Uptime
+    id: sys_uptime
+    update_interval: 60s
+
+  - platform: wifi_signal
+    name: RSSI
+    id: wifi_signal_db
+    update_interval: 60s
+    entity_category: diagnostic
+
+  - platform: adc
+    id: is1_voltage
+    pin: GPIO2
+    name: IS1 Sense Voltage
+    attenuation: 12db
+    update_interval: 250ms
+
+  - platform: adc
+    id: is2_voltage
+    pin: GPIO3
+    name: IS2 Sense Voltage
+    attenuation: 12db
+    update_interval: 250ms
+
+  - platform: adc
+    id: out1_divided
+    pin: GPIO0
+    name: OUT1 Divided Voltage
+    attenuation: 12db
+    update_interval: 500ms
+
+  - platform: adc
+    id: out0_divided
+    pin: GPIO1
+    name: OUT0 Divided Voltage
+    attenuation: 12db
+    update_interval: 500ms
+
+  - platform: template
+    name: OUT1 Voltage
+    unit_of_measurement: V
+    accuracy_decimals: 2
+    update_interval: 500ms
+    lambda: |-
+      return id(out1_divided).state * ${vdiv_ratio};
+
+  - platform: template
+    name: OUT0 Voltage
+    unit_of_measurement: V
+    accuracy_decimals: 2
+    update_interval: 500ms
+    lambda: |-
+      return id(out0_divided).state * ${vdiv_ratio};
